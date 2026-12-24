@@ -3,7 +3,6 @@ package ru.urfu.portal.web;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
-import org.hibernate.validator.constraints.URL;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import ru.urfu.portal.application.ContentService;
@@ -23,7 +22,7 @@ class PodcastController extends ContentController<Podcast, PodcastRequest, Podca
 }
 
 record PodcastRequest(
-        @NotBlank @Size(max = 250) String title,
+        @NotBlank @NoNul @Size(max = 250) String title,
         @NotNull List<@NotNull @Valid EpisodeDto> episodes
 ) implements ContentController.Input<Podcast> {
     @Override
@@ -40,8 +39,8 @@ record PodcastResponse(UUID id, String title, List<EpisodeDto> episodes) {
 
 record EpisodeDto(
         @Positive int number,
-        @NotBlank @Size(max = 250) String title,
-        @NotBlank @Size(max = 2048) @URL(regexp = "https?://[^/\\s?#]+\\S*") String audioUrl,
+        @NotBlank @NoNul @Size(max = 250) String title,
+        @NotBlank @Size(max = 2048) @HttpUrl String audioUrl,
         @Positive int durationSeconds
 ) {
     Episode toDomain() {

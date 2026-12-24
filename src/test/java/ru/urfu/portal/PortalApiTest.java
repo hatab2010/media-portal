@@ -2,6 +2,7 @@ package ru.urfu.portal;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -170,6 +171,72 @@ class PortalApiTest {
         assertThat(call("GET", path, null, 404).get("status").asInt()).isEqualTo(404);
         call("PUT", path, body, 404);
         call("DELETE", path, null, 404);
+    }
+
+    @Test
+    void strictTextAndDateFields() throws Exception {
+        String base = "/api/articles";
+        int before = call("GET", base, null, 200).size();
+        for (String invalid : new String[]{"0000-01-01", "2026-02-29", "2026-1-2", "+10000-01-01"}) {
+            call("POST", base, ARTICLE.replace("2026-03-20", invalid), 400);
+        }
+        call("POST", base, ARTICLE.replace("\"2026-03-20\"", "[2026,1,1]"), 400);
+        call("POST", base, ARTICLE.replace("\"Анна\"", "true"), 400);
+        call("POST", base, ARTICLE.replace("\"Текст\"", "200"), 400);
+        call("POST", "/api/videos", VIDEO.replace("\"Spring\"", "false"), 400);
+        call("POST", "/api/videos", VIDEO.replace("45", "\"45\""), 400);
+        for (String field : new String[]{"title", "text", "author"}) {
+            var input = mapper.readTree(ARTICLE);
+            ((ObjectNode) input).put(field, "a\0b");
+            var error = call("POST", base, input.toString(), 400);
+            assertThat(error.at("/fields/" + field).asText()).isNotBlank();
+        }
+        assertThat(call("GET", base, null, 200).size()).isEqualTo(before);
+        for (String date : new String[]{"0001-01-01", "2024-02-29", "9999-12-31"}) {
+            var created = call("POST", base, ARTICLE.replace("2026-03-20", date), 201);
+            String path = base + "/" + created.get("id").asText();
+            assertThat(call("GET", path, null, 200).get("publishedOn").asText()).isEqualTo(date);
+            call("DELETE", path, null, 204);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"videos", "podcasts"})
+    void mediaUrlsRequireHttpHostAndValidPort(String resource) throws Exception {
+        boolean video = resource.equals("videos");
+        String base = "/api/" + resource;
+        String body = video ? VIDEO : PODCAST;
+        String url = video ? "https://example.org/v" : "https://example.org/a";
+        String field = video ? "url" : "episodes[0].audioUrl";
+        var saved = call("POST", base, body, 201);
+        String path = base + "/" + saved.get("id").asText();
+        for (String value : new String[]{"https://:8080/a", "http://host:90000", "https://@",
+                "ftp://example.org/v", "http://host:0", "http://host:", "https://.."}) {
+            String invalid = body.replace(url, value);
+            assertThat(call("POST", base, invalid, 400).at("/fields/" + field).asText()).isNotBlank();
+            call("PUT", path, invalid, 400);
+        }
+        assertThat(call("GET", path, null, 200)).isEqualTo(saved);
+        call("DELETE", path, null, 204);
+    }
+
+    @Test
+    void podcastAlwaysReturnsEpisodesInNumberOrder() throws Exception {
+        var body = mapper.createObjectNode().put("title", "Подкаст");
+        var episodes = body.putArray("episodes");
+        ObjectNode example = (ObjectNode) mapper.readTree(PODCAST).at("/episodes/0");
+        for (int n : new int[]{3, 1, 2}) {
+            episodes.add(example.deepCopy().put("number", n));
+        }
+        var created = call("POST", "/api/podcasts", body.toString(), 201);
+        String path = "/api/podcasts/" + created.get("id").asText();
+        assertThat(created.at("/episodes/0/number").asInt()).isEqualTo(1);
+        assertThat(call("GET", path, null, 200)).isEqualTo(created);
+        episodes.remove(1);
+        var updated = call("PUT", path, body.toString(), 200);
+        assertThat(updated.at("/episodes/0/number").asInt()).isEqualTo(2);
+        assertThat(call("GET", path, null, 200)).isEqualTo(updated);
+        call("DELETE", path, null, 204);
     }
 
     @Test

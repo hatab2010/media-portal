@@ -2,7 +2,6 @@ package ru.urfu.portal.web;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.*;
-import org.hibernate.validator.constraints.URL;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import ru.urfu.portal.application.ContentService;
@@ -20,8 +19,8 @@ class VideoController extends ContentController<Video, VideoRequest, VideoRespon
 }
 
 record VideoRequest(
-        @NotBlank @Size(max = 250) String title,
-        @NotBlank @Size(max = 2048) @URL(regexp = "https?://[^/\\s?#]+\\S*") String url,
+        @NotBlank @NoNul @Size(max = 250) String title,
+        @NotBlank @Size(max = 2048) @HttpUrl String url,
         @Positive int durationSeconds
 ) implements ContentController.Input<Video> {
     @Override

@@ -16,7 +16,6 @@ class PodcastEntity {
     private String title;
     @ElementCollection
     @CollectionTable(name = "episodes", joinColumns = @JoinColumn(name = "podcast_id"))
-    @OrderBy("number")
     private List<EpisodeEntity> episodes = new ArrayList<>();
 
     protected PodcastEntity() {}
