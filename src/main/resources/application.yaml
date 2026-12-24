@@ -14,6 +14,9 @@ spring:
     mongodb:
       uri: mongodb://localhost:27017/portal
       uuid-representation: standard
+  mvc:
+    problemdetails:
+      enabled: true
   jackson:
     deserialization:
       fail-on-unknown-properties: true
