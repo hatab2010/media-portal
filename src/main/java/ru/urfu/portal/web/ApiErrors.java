@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import ru.urfu.portal.application.NotFound;
+import ru.urfu.portal.application.Popularity;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -16,6 +17,11 @@ import java.util.Map;
 @Order(0)
 @RestControllerAdvice
 class ApiErrors {
+    @ExceptionHandler(Popularity.Unavailable.class)
+    ProblemDetail unavailable(Popularity.Unavailable error) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, error.getMessage());
+    }
+
     @ExceptionHandler(NotFound.class)
     ProblemDetail missing(NotFound error) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, error.getMessage());

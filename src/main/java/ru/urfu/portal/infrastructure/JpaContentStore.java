@@ -50,7 +50,7 @@ abstract class JpaContentStore<T extends Content, E> implements ContentRepositor
     }
 
     @Override
-    @CacheEvict(key = "#result.id()")
+    @CacheEvict(condition = "#p0.id() != null", key = "#p0.id()")
     public T save(T content) {
         return toDomain.apply(rows.save(toEntity.apply(content)));
     }

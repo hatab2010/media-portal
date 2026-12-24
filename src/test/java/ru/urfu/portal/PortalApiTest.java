@@ -85,10 +85,41 @@ class PortalApiTest {
         }));
 
         assertThat(videos.list()).anyMatch(video -> video.id().equals(id));
-        assertThat(redis.hasKey("videos::" + id)).isTrue();
+        assertThat(redis.keys("videos::*::" + id)).hasSize(1);
         assertThat(call("GET", discussion, null, 200).size()).isEqualTo(1);
         assertThat(call("GET", "/api/popular", null, 200).at("/0/id").asText()).isEqualTo(id.toString());
         call("DELETE", path, null, 204);
+    }
+
+    @Test
+    void redisOutageDoesNotBreakCrudOrRestoreStaleValues() throws Exception {
+        String base = "/api/videos";
+        String id = call("POST", base, VIDEO, 201).get("id").asText();
+        String path = base + "/" + id;
+        call("GET", path, null, 200);
+        String oldKey = redis.keys("videos::*::" + id).iterator().next();
+        String stale = redis.opsForValue().get(oldKey);
+        String deleted = base + "/" + call("POST", base, VIDEO, 201).get("id").asText();
+        call("GET", deleted, null, 200);
+
+        var docker = REDIS.getDockerClient();
+        docker.pauseContainerCmd(REDIS.getContainerId()).exec();
+        try {
+            String created = call("POST", base, VIDEO, 201).get("id").asText();
+            call("PUT", path, VIDEO.replace("Spring", "Java"), 200);
+            assertThat(call("GET", path, null, 200).get("title").asText()).isEqualTo("Java");
+            call("DELETE", deleted, null, 204);
+            call("DELETE", base + "/" + created, null, 204);
+            call("GET", "/api/popular", null, 503);
+        } finally {
+            docker.unpauseContainerCmd(REDIS.getContainerId()).exec();
+        }
+        // Имитируем сохранение старого ключа, даже если Redis выполнил DEL с опозданием.
+        redis.opsForValue().set(oldKey, stale);
+        assertThat(call("GET", path, null, 200).get("title").asText()).isEqualTo("Java");
+        call("GET", deleted, null, 404);
+        call("DELETE", path, null, 204);
+        assertThat(call("GET", "/api/popular", null, 200)).isEmpty();
     }
 
     @Test
@@ -120,10 +151,10 @@ class PortalApiTest {
         JsonNode created = call("POST", base, body, 201);
         String id = created.get("id").asText();
         String path = base + "/" + id;
-        String key = resource + "::" + id;
+        String key = resource + "::*::" + id;
         assertThat(call("GET", base, null, 200)).contains(created);
         assertThat(call("GET", path, null, 200)).isEqualTo(created);
-        assertThat(redis.hasKey(key)).isTrue();
+        assertThat(redis.keys(key)).hasSize(1);
         assertThat(call("GET", path, null, 200)).isEqualTo(created);
 
         String changed = body.replace("Spring", "Java").replace("\"number\":1", "\"number\":2");
@@ -132,10 +163,10 @@ class PortalApiTest {
         if (resource.equals("podcasts")) {
             assertThat(updated.at("/episodes/0/number").asInt()).isEqualTo(2);
         }
-        assertThat(redis.hasKey(key)).isFalse();
+        assertThat(redis.keys(key)).isEmpty();
         assertThat(call("GET", path, null, 200)).isEqualTo(updated);
         call("DELETE", path, null, 204);
-        assertThat(redis.hasKey(key)).isFalse();
+        assertThat(redis.keys(key)).isEmpty();
         assertThat(call("GET", path, null, 404).get("status").asInt()).isEqualTo(404);
         call("PUT", path, body, 404);
         call("DELETE", path, null, 404);
@@ -182,10 +213,14 @@ class PortalApiTest {
         String path = "/api/articles/" + id;
         call("GET", path, null, 200);
         call("GET", path, null, 200);
-        redis.opsForZSet().add("views:ARTICLE:" + id, "old", System.currentTimeMillis() - 3_601_000);
+        String history = "views:ARTICLE:" + id;
+        assertThat(call("GET", "/api/popular", null, 200).at("/0/views").asInt()).isEqualTo(2);
+        String first = redis.opsForZSet().range(history, 0, 0).iterator().next();
+        redis.opsForZSet().add(history, first, System.currentTimeMillis() - 3_601_000);
         JsonNode popular = call("GET", "/api/popular", null, 200);
         assertThat(popular.at("/0/id").asText()).isEqualTo(id);
-        assertThat(popular.at("/0/views").asInt()).isEqualTo(2);
+        assertThat(popular.at("/0/views").asInt()).isEqualTo(1);
+        assertThat(redis.opsForZSet().zCard(history)).isEqualTo(1L);
         call("DELETE", path, null, 204);
         assertThat(call("GET", "/api/popular", null, 200)).isEmpty();
     }
