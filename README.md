@@ -2,7 +2,7 @@
 
 REST API для статей, видео и подкастов. Материалы хранятся в PostgreSQL, обсуждения — в MongoDB. Redis кеширует материалы и считает просмотры за последний час.
 
-[Условие и критерии](docs/assignment.md) · [План и прогресс](docs/progress.md) · [Коллекция Postman](docs/media-portal.postman_collection.json)
+[Коллекция Postman](docs/media-portal.postman_collection.json)
 
 ## Запуск
 
