@@ -9,18 +9,26 @@ import ru.urfu.portal.domain.Video;
 
 @Configuration
 class Services {
-    @Bean
-    ContentService<Article> articles(ContentRepository<Article> repository, ApplicationEventPublisher events) {
-        return new ContentService<>(repository, events);
+    private final UnitOfWork work;
+    private final ApplicationEventPublisher events;
+
+    Services(UnitOfWork work, ApplicationEventPublisher events) {
+        this.work = work;
+        this.events = events;
     }
 
     @Bean
-    ContentService<Video> videos(ContentRepository<Video> repository, ApplicationEventPublisher events) {
-        return new ContentService<>(repository, events);
+    ContentService<Article> articles(ContentRepository<Article> repository) {
+        return new ContentService<>(repository, work, events);
     }
 
     @Bean
-    ContentService<Podcast> podcasts(ContentRepository<Podcast> repository, ApplicationEventPublisher events) {
-        return new ContentService<>(repository, events);
+    ContentService<Video> videos(ContentRepository<Video> repository) {
+        return new ContentService<>(repository, work, events);
+    }
+
+    @Bean
+    ContentService<Podcast> podcasts(ContentRepository<Podcast> repository) {
+        return new ContentService<>(repository, work, events);
     }
 }

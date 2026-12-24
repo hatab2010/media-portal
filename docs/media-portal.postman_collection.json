@@ -1,0 +1,677 @@
+{
+  "info": {
+    "name": "Медиапортал",
+    "description": "Запускайте коллекцию целиком по порядку. Она создаёт тестовые материалы, сохраняет их UUID и удаляет их в конце.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080/api"
+    }
+  ],
+  "item": [
+    {
+      "name": "Статьи",
+      "item": [
+        {
+          "name": "Создать",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/articles",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Как работает Flyway\",\n  \"text\": \"Миграции создают таблицы при первом запуске.\",\n  \"author\": \"Мария\",\n  \"publishedOn\": \"2026-12-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"articleId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Найти в списке",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/articles",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Созданный объект есть в списке\", () => { pm.expect(pm.response.json().some(i => i.id === pm.collectionVariables.get(\"articleId\"))).to.be.true; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Получить по ID",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/articles/{{articleId}}",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Проверить ID\", () => { pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get(\"articleId\")); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Изменить",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/articles/{{articleId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Как работает Flyway (редакция 2)\",\n  \"text\": \"Миграции создают таблицы при первом запуске.\",\n  \"author\": \"Мария\",\n  \"publishedOn\": \"2026-12-01\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Проверить обновление после сброса кеша",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/articles/{{articleId}}",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Изменения видны\", () => { pm.expect(pm.response.json().title).to.eql(\"Как работает Flyway (редакция 2)\"); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Видео",
+      "item": [
+        {
+          "name": "Создать",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/videos",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Запуск через Docker Compose\",\n  \"url\": \"https://example.org/docker.mp4\",\n  \"durationSeconds\": 120\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"videoId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Найти в списке",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/videos",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Созданный объект есть в списке\", () => { pm.expect(pm.response.json().some(i => i.id === pm.collectionVariables.get(\"videoId\"))).to.be.true; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Получить по ID",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/videos/{{videoId}}",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Проверить ID\", () => { pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get(\"videoId\")); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Изменить",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/videos/{{videoId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Запуск через Docker Compose (редакция 2)\",\n  \"url\": \"https://example.org/docker.mp4\",\n  \"durationSeconds\": 120\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Проверить обновление после сброса кеша",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/videos/{{videoId}}",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Изменения видны\", () => { pm.expect(pm.response.json().title).to.eql(\"Запуск через Docker Compose (редакция 2)\"); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Подкасты",
+      "item": [
+        {
+          "name": "Создать",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/podcasts",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Разговор о Java\",\n  \"episodes\": [\n    {\n      \"number\": 1,\n      \"title\": \"Spring Boot\",\n      \"audioUrl\": \"https://example.org/1.mp3\",\n      \"durationSeconds\": 600\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"podcastId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Найти в списке",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/podcasts",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Созданный объект есть в списке\", () => { pm.expect(pm.response.json().some(i => i.id === pm.collectionVariables.get(\"podcastId\"))).to.be.true; });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Получить по ID",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/podcasts/{{podcastId}}",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Проверить ID\", () => { pm.expect(pm.response.json().id).to.eql(pm.collectionVariables.get(\"podcastId\")); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Изменить",
+          "request": {
+            "method": "PUT",
+            "url": "{{baseUrl}}/podcasts/{{podcastId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Разговор о Java (редакция 2)\",\n  \"episodes\": [\n    {\n      \"number\": 2,\n      \"title\": \"PostgreSQL\",\n      \"audioUrl\": \"https://example.org/1.mp3\",\n      \"durationSeconds\": 600\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Проверить обновление после сброса кеша",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/podcasts/{{podcastId}}",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Изменения видны\", () => { pm.expect(pm.response.json().title).to.eql(\"Разговор о Java (редакция 2)\"); pm.expect(pm.response.json().episodes[0].number).to.eql(2); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Комментарии и рейтинг",
+      "item": [
+        {
+          "name": "Добавить комментарий",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/comments/ARTICLE/{{articleId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"author\": \"Егор\",\n  \"text\": \"Где хранится история?\",\n  \"metadata\": {\n    \"lang\": \"ru\",\n    \"topic\": \"flyway\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"commentId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Ответить",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/comments/ARTICLE/{{articleId}}",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"author\": \"Мария\",\n  \"text\": \"В таблице flyway_schema_history.\",\n  \"parentId\": \"{{commentId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set(\"replyId\", pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Получить дерево",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/comments/ARTICLE/{{articleId}}",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Ответ вложен\", () => { pm.expect(pm.response.json()[0].replies[0].id).to.eql(pm.collectionVariables.get(\"replyId\")); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Топ за час",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/popular",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"До десяти материалов\", () => { pm.expect(pm.response.json().length).to.be.within(1,10); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Ошибки и очистка",
+      "item": [
+        {
+          "name": "Пустой заголовок",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/videos",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \" \",\n  \"url\": \"https://example.org/docker.mp4\",\n  \"durationSeconds\": 120\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Есть ошибка заголовка\", () => { pm.expect(pm.response.json().fields.title).to.be.a('string'); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Удалить · Статьи",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/articles/{{articleId}}",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Проверить отсутствие · Статьи",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/articles/{{articleId}}",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Удалить · Видео",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/videos/{{videoId}}",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Проверить отсутствие · Видео",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/videos/{{videoId}}",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Удалить · Подкасты",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/podcasts/{{podcastId}}",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Проверить отсутствие · Подкасты",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/podcasts/{{podcastId}}",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

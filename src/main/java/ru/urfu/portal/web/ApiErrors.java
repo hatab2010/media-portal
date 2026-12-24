@@ -1,5 +1,6 @@
 package ru.urfu.portal.web;
 
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -12,7 +13,7 @@ import ru.urfu.portal.application.NotFound;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-@org.springframework.core.annotation.Order(0)
+@Order(0)
 @RestControllerAdvice
 class ApiErrors {
     @ExceptionHandler(NotFound.class)
