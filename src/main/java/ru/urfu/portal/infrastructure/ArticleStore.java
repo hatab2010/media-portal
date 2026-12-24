@@ -1,5 +1,7 @@
 package ru.urfu.portal.infrastructure;
 
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 import ru.urfu.portal.application.ContentRepository;
@@ -31,6 +33,7 @@ class ArticleStore implements ContentRepository<Article> {
     }
 
     @Override
+    @Cacheable(value = "articles", unless = "#result == null")
     public Optional<Article> findById(UUID id) {
         return rows.findById(id).map(ArticleEntity::toDomain);
     }
@@ -41,11 +44,13 @@ class ArticleStore implements ContentRepository<Article> {
     }
 
     @Override
+    @CacheEvict(value = "articles", key = "#result.id()")
     public Article save(Article content) {
         return rows.save(new ArticleEntity(content)).toDomain();
     }
 
     @Override
+    @CacheEvict("articles")
     public void delete(UUID id) {
         rows.deleteById(id);
     }
