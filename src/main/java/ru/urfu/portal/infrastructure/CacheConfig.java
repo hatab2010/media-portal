@@ -1,11 +1,15 @@
 package ru.urfu.portal.infrastructure;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.cache.Cache;
+import org.springframework.cache.CacheManager;
 import org.springframework.cache.interceptor.CacheResolver;
+import org.springframework.cache.support.SimpleCacheManager;
+import org.springframework.cache.transaction.TransactionAwareCacheDecorator;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
-import org.springframework.data.redis.cache.RedisCacheManager;
+import org.springframework.data.redis.cache.RedisCacheWriter;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer;
 import org.springframework.data.redis.serializer.RedisSerializationContext;
@@ -19,7 +23,7 @@ import java.util.List;
 @Configuration
 class CacheConfig {
     @Bean
-    CacheResolver contentCacheResolver(RedisCacheManager manager) {
+    CacheResolver contentCacheResolver(CacheManager manager) {
         return context -> {
             var store = (JpaContentStore<?, ?>) context.getTarget();
             String cache = switch (store.type()) {
@@ -32,19 +36,22 @@ class CacheConfig {
     }
 
     @Bean
-    RedisCacheManager cacheManager(RedisConnectionFactory connection, ObjectMapper mapper) {
-        return RedisCacheManager.builder(connection)
-                .withCacheConfiguration("articles", cache(mapper, Article.class))
-                .withCacheConfiguration("videos", cache(mapper, Video.class))
-                .withCacheConfiguration("podcasts", cache(mapper, Podcast.class))
-                .transactionAware()
-                .build();
+    CacheManager cacheManager(RedisConnectionFactory connection, ObjectMapper mapper) {
+        var writer = RedisCacheWriter.nonLockingRedisCacheWriter(connection);
+        var manager = new SimpleCacheManager();
+        manager.setCaches(List.of(
+                cache("articles", writer, mapper, Article.class),
+                cache("videos", writer, mapper, Video.class),
+                cache("podcasts", writer, mapper, Podcast.class)));
+        return manager;
     }
 
-    private RedisCacheConfiguration cache(ObjectMapper mapper, Class<?> type) {
+    private Cache cache(String name, RedisCacheWriter writer, ObjectMapper mapper, Class<?> type) {
         var serializer = new Jackson2JsonRedisSerializer<>(mapper, type);
-        return RedisCacheConfiguration.defaultCacheConfig()
+        var config = RedisCacheConfiguration.defaultCacheConfig()
                 .entryTtl(Duration.ofMinutes(10))
                 .serializeValuesWith(RedisSerializationContext.SerializationPair.fromSerializer(serializer));
+        // Ошибки Redis обрабатываются и при отложенной записи после коммита.
+        return new TransactionAwareCacheDecorator(new ContentCache(name, writer, config));
     }
 }

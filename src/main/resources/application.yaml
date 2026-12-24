@@ -9,6 +9,8 @@ spring:
       ddl-auto: validate
   data:
     redis:
+      connect-timeout: 500ms
+      timeout: 500ms
       repositories:
         enabled: false
     mongodb:
