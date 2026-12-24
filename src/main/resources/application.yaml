@@ -12,6 +12,8 @@ spring:
       repositories:
         enabled: false
     mongodb:
+      repositories:
+        type: none
       uri: mongodb://localhost:27017/portal
       uuid-representation: standard
   mvc:
