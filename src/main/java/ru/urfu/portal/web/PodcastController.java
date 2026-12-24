@@ -1,5 +1,6 @@
 package ru.urfu.portal.web;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -22,7 +23,7 @@ class PodcastController extends ContentController<Podcast, PodcastRequest, Podca
 }
 
 record PodcastRequest(
-        @NotBlank @NoNul @Size(max = 250) String title,
+        @NotBlank @NoNul @Size(min = 1, max = 250) String title,
         @NotNull List<@NotNull @Valid EpisodeDto> episodes
 ) implements ContentController.Input<Podcast> {
     @Override
@@ -38,9 +39,12 @@ record PodcastResponse(UUID id, String title, List<EpisodeDto> episodes) {
 }
 
 record EpisodeDto(
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, minimum = "1", example = "1")
         @Positive int number,
-        @NotBlank @NoNul @Size(max = 250) String title,
-        @NotBlank @Size(max = 2048) @HttpUrl String audioUrl,
+        @NotBlank @NoNul @Size(min = 1, max = 250) String title,
+        @Schema(format = "uri", example = "https://example.org/episode.mp3")
+        @NotBlank @Size(min = 1, max = 2048) @HttpUrl String audioUrl,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, minimum = "1", example = "120")
         @Positive int durationSeconds
 ) {
     Episode toDomain() {

@@ -1,5 +1,6 @@
 package ru.urfu.portal.web;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.constraints.*;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -19,8 +20,10 @@ class VideoController extends ContentController<Video, VideoRequest, VideoRespon
 }
 
 record VideoRequest(
-        @NotBlank @NoNul @Size(max = 250) String title,
-        @NotBlank @Size(max = 2048) @HttpUrl String url,
+        @NotBlank @NoNul @Size(min = 1, max = 250) String title,
+        @Schema(format = "uri", example = "https://example.org/video.mp4")
+        @NotBlank @Size(min = 1, max = 2048) @HttpUrl String url,
+        @Schema(requiredMode = Schema.RequiredMode.REQUIRED, minimum = "1", example = "120")
         @Positive int durationSeconds
 ) implements ContentController.Input<Video> {
     @Override

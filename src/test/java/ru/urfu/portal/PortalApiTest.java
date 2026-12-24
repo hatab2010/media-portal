@@ -174,6 +174,26 @@ class PortalApiTest {
     }
 
     @Test
+    void openApiDescribesValidationAndErrors() throws Exception {
+        JsonNode spec = call("GET", "/v3/api-docs", null, 200);
+        JsonNode schemas = spec.at("/components/schemas");
+        for (String type : new String[]{"VideoRequest", "EpisodeDto"}) {
+            JsonNode schema = schemas.get(type);
+            assertThat(schema.at("/properties/durationSeconds/minimum").asInt()).isEqualTo(1);
+            assertThat(schema.get("required")).contains(mapper.getNodeFactory().textNode("durationSeconds"));
+        }
+        assertThat(schemas.at("/EpisodeDto/properties/number/minimum").asInt()).isEqualTo(1);
+        assertThat(schemas.at("/EpisodeDto/required")).contains(mapper.getNodeFactory().textNode("number"));
+        JsonNode responses = spec.at("/paths/~1api~1videos~1{id}/put/responses");
+        assertThat(responses.has("200")).isTrue();
+        for (String status : new String[]{"400", "404"}) {
+            assertThat(responses.get(status).at("/content/application~1problem+json/schema/$ref").asText())
+                    .isEqualTo("#/components/schemas/ProblemDetail");
+        }
+        assertThat(spec.at("/paths/~1api~1popular/get/responses").has("503")).isTrue();
+    }
+
+    @Test
     void strictTextAndDateFields() throws Exception {
         String base = "/api/articles";
         int before = call("GET", base, null, 200).size();
