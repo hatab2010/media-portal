@@ -1,0 +1,169 @@
+package ru.urfu.portal;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.lifecycle.Startables;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class PortalApiTest {
+    private static final GenericContainer<?> POSTGRES = new GenericContainer<>("postgres:17")
+            .withEnv("POSTGRES_USER", "portal").withEnv("POSTGRES_PASSWORD", "local-demo")
+            .withExposedPorts(5432);
+    private static final GenericContainer<?> MONGO = new GenericContainer<>("mongo:7").withExposedPorts(27017);
+    private static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
+
+    @DynamicPropertySource
+    static void configure(DynamicPropertyRegistry properties) {
+        Startables.deepStart(POSTGRES, MONGO, REDIS).join();
+        properties.add("spring.datasource.url", () ->
+                "jdbc:postgresql://" + POSTGRES.getHost() + ":" + POSTGRES.getFirstMappedPort() + "/portal");
+        properties.add("spring.data.mongodb.uri", () ->
+                "mongodb://" + MONGO.getHost() + ":" + MONGO.getFirstMappedPort() + "/portal");
+        properties.add("spring.data.redis.host", REDIS::getHost);
+        properties.add("spring.data.redis.port", REDIS::getFirstMappedPort);
+    }
+
+    private static final String ARTICLE = """
+            {"title":"Spring","author":"Анна","text":"Текст","publishedOn":"2026-03-20"}
+            """;
+    private static final String VIDEO = """
+            {"title":"Spring","url":"https://example.org/v","durationSeconds":45}
+            """;
+    private static final String PODCAST = """
+            {"title":"Spring","episodes":[{"number":1,"title":"Начало",
+              "audioUrl":"https://example.org/a","durationSeconds":60}]}
+            """;
+
+    @Autowired MockMvc api;
+    @Autowired ObjectMapper mapper;
+    @Autowired StringRedisTemplate redis;
+    @Autowired MongoTemplate mongo;
+
+    @Test
+    void topTenIsLimitedAndSorted() throws Exception {
+        var ids = new java.util.ArrayList<String>();
+        for (int i = 0; i < 11; i++) {
+            String id = call("POST", "/api/videos", VIDEO, 201).get("id").asText();
+            ids.add(id);
+            call("GET", "/api/videos/" + id, null, 200);
+        }
+        call("GET", "/api/videos/" + ids.getFirst(), null, 200);
+        JsonNode ranking = call("GET", "/api/popular", null, 200);
+        assertThat(ranking.size()).isEqualTo(10);
+        assertThat(ranking.at("/0/id").asText()).isEqualTo(ids.getFirst());
+        for (String id : ids) {
+            call("DELETE", "/api/videos/" + id, null, 204);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"articles", "videos", "podcasts"})
+    void crudAndCache(String resource) throws Exception {
+        String body = switch (resource) {
+            case "articles" -> ARTICLE;
+            case "videos" -> VIDEO;
+            default -> PODCAST;
+        };
+        String base = "/api/" + resource;
+        JsonNode created = call("POST", base, body, 201);
+        String id = created.get("id").asText();
+        String path = base + "/" + id;
+        String key = resource + "::" + id;
+        assertThat(call("GET", base, null, 200)).contains(created);
+        assertThat(call("GET", path, null, 200)).isEqualTo(created);
+        assertThat(redis.hasKey(key)).isTrue();
+        assertThat(call("GET", path, null, 200)).isEqualTo(created);
+
+        String changed = body.replace("Spring", "Java").replace("\"number\":1", "\"number\":2");
+        JsonNode updated = call("PUT", path, changed, 200);
+        assertThat(updated.get("title").asText()).isEqualTo("Java");
+        if (resource.equals("podcasts")) {
+            assertThat(updated.at("/episodes/0/number").asInt()).isEqualTo(2);
+        }
+        assertThat(redis.hasKey(key)).isFalse();
+        assertThat(call("GET", path, null, 200)).isEqualTo(updated);
+        call("DELETE", path, null, 204);
+        assertThat(redis.hasKey(key)).isFalse();
+        assertThat(call("GET", path, null, 404).get("status").asInt()).isEqualTo(404);
+        call("PUT", path, body, 404);
+        call("DELETE", path, null, 404);
+    }
+
+    @Test
+    void validationAndBadJson() throws Exception {
+        var problem = call("POST", "/api/articles", "{}", 400);
+        assertThat(problem.at("/fields/title").asText()).isNotBlank();
+        call("POST", "/api/videos", VIDEO.replace("https://example.org/v", "abc"), 400);
+        call("POST", "/api/videos", VIDEO.replace("45", "0"), 400);
+        call("POST", "/api/podcasts", PODCAST.replace("60", "-1"), 400);
+        call("POST", "/api/articles", "{", 400);
+        call("GET", "/api/videos/bad-id", null, 400);
+    }
+
+    @Test
+    void commentsStayWithTheirMaterial() throws Exception {
+        String video = call("POST", "/api/videos", VIDEO, 201).get("id").asText();
+        String article = call("POST", "/api/articles", ARTICLE, 201).get("id").asText();
+        String path = "/api/comments/VIDEO/" + video;
+        String body = """
+                {"author":"Автор","text":"Вопрос","metadata":{"language":"ru"}}
+                """;
+        String parent = call("POST", path, body, 201).get("id").asText();
+        String reply = """
+                {"author":"Гость","text":"Ответ","parentId":"%s"}
+                """;
+        call("POST", "/api/comments/ARTICLE/" + article, reply.formatted(parent), 404);
+        String child = call("POST", path, reply.formatted(parent), 201).get("id").asText();
+        call("POST", path, reply.formatted(child), 201);
+        JsonNode tree = call("GET", path, null, 200);
+        assertThat(tree.at("/0/metadata/language").asText()).isEqualTo("ru");
+        assertThat(tree.at("/0/replies/0/replies/0/parentId").asText()).isEqualTo(child);
+        call("DELETE", "/api/videos/" + video, null, 204);
+        call("GET", path, null, 404);
+        assertThat(mongo.getCollection("comments").countDocuments()).isZero();
+        call("DELETE", "/api/articles/" + article, null, 204);
+    }
+
+    @Test
+    void rankingExpiresOldViewsAndDropsDeletedContent() throws Exception {
+        String id = call("POST", "/api/articles", ARTICLE, 201).get("id").asText();
+        String path = "/api/articles/" + id;
+        call("GET", path, null, 200);
+        call("GET", path, null, 200);
+        redis.opsForZSet().add("views:ARTICLE:" + id, "old", System.currentTimeMillis() - 3_601_000);
+        JsonNode popular = call("GET", "/api/popular", null, 200);
+        assertThat(popular.at("/0/id").asText()).isEqualTo(id);
+        assertThat(popular.at("/0/views").asInt()).isEqualTo(2);
+        call("DELETE", path, null, 204);
+        assertThat(call("GET", "/api/popular", null, 200)).isEmpty();
+    }
+
+    private JsonNode call(String method, String path, String body, int expected) throws Exception {
+        var req = request(HttpMethod.valueOf(method), path);
+        if (body != null) {
+            req.contentType(MediaType.APPLICATION_JSON).content(body);
+        }
+        byte[] bytes = api.perform(req).andExpect(status().is(expected))
+                .andReturn().getResponse().getContentAsByteArray();
+        return mapper.readTree(bytes);
+    }
+}
