@@ -2,6 +2,7 @@ package ru.urfu.portal;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -85,10 +86,41 @@ class PortalApiTest {
         }));
 
         assertThat(videos.list()).anyMatch(video -> video.id().equals(id));
-        assertThat(redis.hasKey("videos::" + id)).isTrue();
+        assertThat(redis.keys("videos::*::" + id)).hasSize(1);
         assertThat(call("GET", discussion, null, 200).size()).isEqualTo(1);
         assertThat(call("GET", "/api/popular", null, 200).at("/0/id").asText()).isEqualTo(id.toString());
         call("DELETE", path, null, 204);
+    }
+
+    @Test
+    void redisOutageDoesNotBreakCrudOrRestoreStaleValues() throws Exception {
+        String base = "/api/videos";
+        String id = call("POST", base, VIDEO, 201).get("id").asText();
+        String path = base + "/" + id;
+        call("GET", path, null, 200);
+        String oldKey = redis.keys("videos::*::" + id).iterator().next();
+        String stale = redis.opsForValue().get(oldKey);
+        String deleted = base + "/" + call("POST", base, VIDEO, 201).get("id").asText();
+        call("GET", deleted, null, 200);
+
+        var docker = REDIS.getDockerClient();
+        docker.pauseContainerCmd(REDIS.getContainerId()).exec();
+        try {
+            String created = call("POST", base, VIDEO, 201).get("id").asText();
+            call("PUT", path, VIDEO.replace("Spring", "Java"), 200);
+            assertThat(call("GET", path, null, 200).get("title").asText()).isEqualTo("Java");
+            call("DELETE", deleted, null, 204);
+            call("DELETE", base + "/" + created, null, 204);
+            call("GET", "/api/popular", null, 503);
+        } finally {
+            docker.unpauseContainerCmd(REDIS.getContainerId()).exec();
+        }
+        // Имитируем сохранение старого ключа, даже если Redis выполнил DEL с опозданием.
+        redis.opsForValue().set(oldKey, stale);
+        assertThat(call("GET", path, null, 200).get("title").asText()).isEqualTo("Java");
+        call("GET", deleted, null, 404);
+        call("DELETE", path, null, 204);
+        assertThat(call("GET", "/api/popular", null, 200)).isEmpty();
     }
 
     @Test
@@ -120,10 +152,10 @@ class PortalApiTest {
         JsonNode created = call("POST", base, body, 201);
         String id = created.get("id").asText();
         String path = base + "/" + id;
-        String key = resource + "::" + id;
+        String key = resource + "::*::" + id;
         assertThat(call("GET", base, null, 200)).contains(created);
         assertThat(call("GET", path, null, 200)).isEqualTo(created);
-        assertThat(redis.hasKey(key)).isTrue();
+        assertThat(redis.keys(key)).hasSize(1);
         assertThat(call("GET", path, null, 200)).isEqualTo(created);
 
         String changed = body.replace("Spring", "Java").replace("\"number\":1", "\"number\":2");
@@ -132,13 +164,99 @@ class PortalApiTest {
         if (resource.equals("podcasts")) {
             assertThat(updated.at("/episodes/0/number").asInt()).isEqualTo(2);
         }
-        assertThat(redis.hasKey(key)).isFalse();
+        assertThat(redis.keys(key)).isEmpty();
         assertThat(call("GET", path, null, 200)).isEqualTo(updated);
         call("DELETE", path, null, 204);
-        assertThat(redis.hasKey(key)).isFalse();
+        assertThat(redis.keys(key)).isEmpty();
         assertThat(call("GET", path, null, 404).get("status").asInt()).isEqualTo(404);
         call("PUT", path, body, 404);
         call("DELETE", path, null, 404);
+    }
+
+    @Test
+    void openApiDescribesValidationAndErrors() throws Exception {
+        JsonNode spec = call("GET", "/v3/api-docs", null, 200);
+        JsonNode schemas = spec.at("/components/schemas");
+        for (String type : new String[]{"VideoRequest", "EpisodeDto"}) {
+            JsonNode schema = schemas.get(type);
+            assertThat(schema.at("/properties/durationSeconds/minimum").asInt()).isEqualTo(1);
+            assertThat(schema.get("required")).contains(mapper.getNodeFactory().textNode("durationSeconds"));
+        }
+        assertThat(schemas.at("/EpisodeDto/properties/number/minimum").asInt()).isEqualTo(1);
+        assertThat(schemas.at("/EpisodeDto/required")).contains(mapper.getNodeFactory().textNode("number"));
+        JsonNode responses = spec.at("/paths/~1api~1videos~1{id}/put/responses");
+        assertThat(responses.has("200")).isTrue();
+        for (String status : new String[]{"400", "404"}) {
+            assertThat(responses.get(status).at("/content/application~1problem+json/schema/$ref").asText())
+                    .isEqualTo("#/components/schemas/ProblemDetail");
+        }
+        assertThat(spec.at("/paths/~1api~1popular/get/responses").has("503")).isTrue();
+    }
+
+    @Test
+    void strictTextAndDateFields() throws Exception {
+        String base = "/api/articles";
+        int before = call("GET", base, null, 200).size();
+        for (String invalid : new String[]{"0000-01-01", "2026-02-29", "2026-1-2", "+10000-01-01"}) {
+            call("POST", base, ARTICLE.replace("2026-03-20", invalid), 400);
+        }
+        call("POST", base, ARTICLE.replace("\"2026-03-20\"", "[2026,1,1]"), 400);
+        call("POST", base, ARTICLE.replace("\"Анна\"", "true"), 400);
+        call("POST", base, ARTICLE.replace("\"Текст\"", "200"), 400);
+        call("POST", "/api/videos", VIDEO.replace("\"Spring\"", "false"), 400);
+        call("POST", "/api/videos", VIDEO.replace("45", "\"45\""), 400);
+        for (String field : new String[]{"title", "text", "author"}) {
+            var input = mapper.readTree(ARTICLE);
+            ((ObjectNode) input).put(field, "a\0b");
+            var error = call("POST", base, input.toString(), 400);
+            assertThat(error.at("/fields/" + field).asText()).isNotBlank();
+        }
+        assertThat(call("GET", base, null, 200).size()).isEqualTo(before);
+        for (String date : new String[]{"0001-01-01", "2024-02-29", "9999-12-31"}) {
+            var created = call("POST", base, ARTICLE.replace("2026-03-20", date), 201);
+            String path = base + "/" + created.get("id").asText();
+            assertThat(call("GET", path, null, 200).get("publishedOn").asText()).isEqualTo(date);
+            call("DELETE", path, null, 204);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"videos", "podcasts"})
+    void mediaUrlsRequireHttpHostAndValidPort(String resource) throws Exception {
+        boolean video = resource.equals("videos");
+        String base = "/api/" + resource;
+        String body = video ? VIDEO : PODCAST;
+        String url = video ? "https://example.org/v" : "https://example.org/a";
+        String field = video ? "url" : "episodes[0].audioUrl";
+        var saved = call("POST", base, body, 201);
+        String path = base + "/" + saved.get("id").asText();
+        for (String value : new String[]{"https://:8080/a", "http://host:90000", "https://@",
+                "ftp://example.org/v", "http://host:0", "http://host:", "https://.."}) {
+            String invalid = body.replace(url, value);
+            assertThat(call("POST", base, invalid, 400).at("/fields/" + field).asText()).isNotBlank();
+            call("PUT", path, invalid, 400);
+        }
+        assertThat(call("GET", path, null, 200)).isEqualTo(saved);
+        call("DELETE", path, null, 204);
+    }
+
+    @Test
+    void podcastAlwaysReturnsEpisodesInNumberOrder() throws Exception {
+        var body = mapper.createObjectNode().put("title", "Подкаст");
+        var episodes = body.putArray("episodes");
+        ObjectNode example = (ObjectNode) mapper.readTree(PODCAST).at("/episodes/0");
+        for (int n : new int[]{3, 1, 2}) {
+            episodes.add(example.deepCopy().put("number", n));
+        }
+        var created = call("POST", "/api/podcasts", body.toString(), 201);
+        String path = "/api/podcasts/" + created.get("id").asText();
+        assertThat(created.at("/episodes/0/number").asInt()).isEqualTo(1);
+        assertThat(call("GET", path, null, 200)).isEqualTo(created);
+        episodes.remove(1);
+        var updated = call("PUT", path, body.toString(), 200);
+        assertThat(updated.at("/episodes/0/number").asInt()).isEqualTo(2);
+        assertThat(call("GET", path, null, 200)).isEqualTo(updated);
+        call("DELETE", path, null, 204);
     }
 
     @Test
@@ -182,10 +300,14 @@ class PortalApiTest {
         String path = "/api/articles/" + id;
         call("GET", path, null, 200);
         call("GET", path, null, 200);
-        redis.opsForZSet().add("views:ARTICLE:" + id, "old", System.currentTimeMillis() - 3_601_000);
+        String history = "views:ARTICLE:" + id;
+        assertThat(call("GET", "/api/popular", null, 200).at("/0/views").asInt()).isEqualTo(2);
+        String first = redis.opsForZSet().range(history, 0, 0).iterator().next();
+        redis.opsForZSet().add(history, first, System.currentTimeMillis() - 3_601_000);
         JsonNode popular = call("GET", "/api/popular", null, 200);
         assertThat(popular.at("/0/id").asText()).isEqualTo(id);
-        assertThat(popular.at("/0/views").asInt()).isEqualTo(2);
+        assertThat(popular.at("/0/views").asInt()).isEqualTo(1);
+        assertThat(redis.opsForZSet().zCard(history)).isEqualTo(1L);
         call("DELETE", path, null, 204);
         assertThat(call("GET", "/api/popular", null, 200)).isEmpty();
     }

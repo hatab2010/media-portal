@@ -44,8 +44,8 @@ class CommentController {
 }
 
 record CommentRequest(
-        @NotBlank @Size(max = 150) String author,
-        @NotBlank @Size(max = 5000) String text,
+        @NotBlank @Size(min = 1, max = 150) String author,
+        @NotBlank @Size(min = 1, max = 5000) String text,
         UUID parentId,
         @Size(max = 20) Map<@Pattern(regexp = "[a-zA-Z0-9_-]{1,50}") String, @NotNull @Size(max = 500) String> metadata
 ) {}
