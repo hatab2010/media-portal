@@ -1,6 +1,7 @@
 package ru.urfu.portal.infrastructure;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.cache.interceptor.CacheResolver;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
@@ -13,9 +14,23 @@ import ru.urfu.portal.domain.Podcast;
 import ru.urfu.portal.domain.Video;
 
 import java.time.Duration;
+import java.util.List;
 
 @Configuration
 class CacheConfig {
+    @Bean
+    CacheResolver contentCacheResolver(RedisCacheManager manager) {
+        return context -> {
+            var store = (JpaContentStore<?, ?>) context.getTarget();
+            String cache = switch (store.type()) {
+                case ARTICLE -> "articles";
+                case VIDEO -> "videos";
+                case PODCAST -> "podcasts";
+            };
+            return List.of(manager.getCache(cache));
+        };
+    }
+
     @Bean
     RedisCacheManager cacheManager(RedisConnectionFactory connection, ObjectMapper mapper) {
         return RedisCacheManager.builder(connection)
