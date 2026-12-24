@@ -1,5 +1,7 @@
 package ru.urfu.portal.infrastructure;
 
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 import ru.urfu.portal.application.ContentRepository;
@@ -31,6 +33,7 @@ class VideoStore implements ContentRepository<Video> {
     }
 
     @Override
+    @Cacheable(value = "videos", unless = "#result == null")
     public Optional<Video> findById(UUID id) {
         return rows.findById(id).map(VideoEntity::toDomain);
     }
@@ -41,11 +44,13 @@ class VideoStore implements ContentRepository<Video> {
     }
 
     @Override
+    @CacheEvict(value = "videos", key = "#result.id()")
     public Video save(Video content) {
         return rows.save(new VideoEntity(content)).toDomain();
     }
 
     @Override
+    @CacheEvict("videos")
     public void delete(UUID id) {
         rows.deleteById(id);
     }
