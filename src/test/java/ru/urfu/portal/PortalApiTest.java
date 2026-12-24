@@ -17,8 +17,16 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.lifecycle.Startables;
+import ru.urfu.portal.application.ContentService;
+import ru.urfu.portal.application.NotFound;
+import ru.urfu.portal.application.UnitOfWork;
+import ru.urfu.portal.domain.Article;
+import ru.urfu.portal.domain.Video;
+
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -57,6 +65,31 @@ class PortalApiTest {
     @Autowired ObjectMapper mapper;
     @Autowired StringRedisTemplate redis;
     @Autowired MongoTemplate mongo;
+    @Autowired UnitOfWork work;
+    @Autowired ContentService<Video> videos;
+    @Autowired ContentService<Article> articles;
+
+    @Test
+    void failureRollsBackMultipleServicesAndPreservesRelatedData() throws Exception {
+        UUID id = UUID.fromString(call("POST", "/api/videos", VIDEO, 201).get("id").asText());
+        String path = "/api/videos/" + id;
+        String discussion = "/api/comments/VIDEO/" + id;
+        call("GET", path, null, 200);
+        call("POST", discussion, "{\"author\":\"Тест\",\"text\":\"Сохранить\"}", 201);
+
+        // list() читает напрямую из PostgreSQL и заставляет Hibernate выполнить DELETE.
+        assertThrows(NotFound.class, () -> work.write(() -> {
+            videos.delete(id);
+            assertThat(videos.list()).noneMatch(video -> video.id().equals(id));
+            articles.delete(UUID.randomUUID());
+        }));
+
+        assertThat(videos.list()).anyMatch(video -> video.id().equals(id));
+        assertThat(redis.hasKey("videos::" + id)).isTrue();
+        assertThat(call("GET", discussion, null, 200).size()).isEqualTo(1);
+        assertThat(call("GET", "/api/popular", null, 200).at("/0/id").asText()).isEqualTo(id.toString());
+        call("DELETE", path, null, 204);
+    }
 
     @Test
     void topTenIsLimitedAndSorted() throws Exception {

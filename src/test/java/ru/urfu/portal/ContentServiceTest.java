@@ -8,6 +8,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import ru.urfu.portal.application.*;
 import ru.urfu.portal.domain.*;
+import ru.urfu.portal.infrastructure.JpaUnitOfWork;
 
 import java.util.List;
 import java.util.Optional;
@@ -27,7 +28,7 @@ class ContentServiceTest {
 
     @BeforeEach
     void init() {
-        service = new ContentService<>(repository, events);
+        service = new ContentService<>(repository, new JpaUnitOfWork(), events);
     }
 
     @Test
